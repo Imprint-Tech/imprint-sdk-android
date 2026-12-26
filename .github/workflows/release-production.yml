@@ -12,10 +12,10 @@ on:
         required: true
         type: string
       dry_run:
-        description: 'Dry run? true or false'
+        description: 'Dry run: build and test only. Does not publish to Maven Central, push a tag or create a GitHub Release.'
         required: false
-        default: 'true'
-        type: string
+        default: true
+        type: boolean
 
 jobs:
   release:
@@ -45,7 +45,10 @@ jobs:
       - name: Build and run tests
         run: ./gradlew :sdk:clean :sdk:build :sdk:test
 
+      # Maven Central versions cannot be replaced or deleted, and sdk/build.gradle.kts
+      # sets automaticRelease = true, so this step must never run on a dry run.
       - name: Publish to Maven Central
+        if: ${{ !inputs.dry_run }}
         run: ./gradlew publishAllPublicationsToMavenCentralRepository -PSDK_VERSION=${{ github.event.inputs.version }}
         env:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGINMEMORYKEY }}
@@ -103,6 +106,7 @@ jobs:
           } > CHANGELOG.txt
 
       - name: Tag the release
+        if: ${{ !inputs.dry_run }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -111,9 +115,20 @@ jobs:
           git push origin v${{ github.event.inputs.version }}
 
       - name: Create GitHub Release
+        if: ${{ !inputs.dry_run }}
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: "v${{ github.event.inputs.version }}"
           name: "Release v${{ github.event.inputs.version }}"
           body_path: CHANGELOG.txt
-          draft: ${{ github.event.inputs.dry_run }}
+
+      - name: Dry run summary
+        if: ${{ inputs.dry_run }}
+        run: |
+          {
+            echo "## Dry run for v${{ github.event.inputs.version }}"
+            echo ""
+            echo "Built and tested the SDK. Did not publish to Maven Central, push a tag or create a GitHub Release."
+            echo ""
+            cat CHANGELOG.txt
+          } >> "$GITHUB_STEP_SUMMARY"
